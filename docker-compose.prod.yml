@@ -50,7 +50,7 @@ services:
     image: viperanna/notification-service:${NOTIFICATION_SERVICE_TAG}
     container_name: notification-service
     expose:
-      - "8080"
+      - "8082"
     env_file:
       - .env.notification
       - .env.postgres

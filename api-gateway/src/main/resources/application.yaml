@@ -66,3 +66,11 @@ eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE}
+
+# Observability: actuator подключен ради профиля observability (application-observability.yaml).
+# Без этого профиля (в том числе в проде) все web-эндпоинты actuator закрыты.
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"
