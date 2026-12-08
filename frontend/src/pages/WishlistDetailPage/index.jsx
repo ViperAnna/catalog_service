@@ -6,6 +6,7 @@ import {useWishlistStore} from '../../store/useWishlistStore';
 import LoadingState from '../../components/LoadingState';
 import EmptyImage from '../../components/EmptyImage';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
+import AddToCartButton from '../../components/AddToCartButton';
 import {formatMoscowDateTime} from '../../utils/formatDate';
 
 const WishlistDetailPage = () => {
@@ -103,10 +104,12 @@ const WishlistDetailPage = () => {
                                                 {product.articleNumber && (
                                                     <p className="text-xs text-gray-400 mt-1">Арт. {product.articleNumber}</p>
                                                 )}
-                                                <div className="mt-auto pt-3">
+                                                <div className="mt-auto pt-3 flex items-center justify-between gap-2">
                                                     <span className="font-semibold text-emerald-600">
                                                         {Number(product.price).toLocaleString('ru-RU')} ₽
                                                     </span>
+                                                    {/* статуса товара в ответе списка нет: недоступность покажет 404 */}
+                                                    <AddToCartButton productId={product.id}/>
                                                 </div>
                                             </div>
                                         </Link>

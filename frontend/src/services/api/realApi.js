@@ -20,7 +20,12 @@ realApi.interceptors.response.use(
     (error) => {
         const message = error.response?.data?.message || error.message || 'Ошибка сервера';
         console.error('[API Error]', message);
-        return Promise.reject(new Error(message));
+        // message прежний (его показывают существующие экраны); status и data — для разбора по коду
+        // (utils/apiError.js). status отсутствует при ошибке сети.
+        const apiError = new Error(message);
+        apiError.status = error.response?.status;
+        apiError.data = error.response?.data;
+        return Promise.reject(apiError);
     }
 );
 

@@ -3,7 +3,8 @@ import {Link} from 'react-router-dom';
 import {FiEdit2, FiTrash2, FiHeart, FiPackage} from 'react-icons/fi';
 
 const WishlistCard = ({wishlist, onEdit, onDelete}) => {
-    const products = Array.isArray(wishlist.products) ? wishlist.products : [];
+    // Краткая форма GET /wishlists: число сохраненных товаров, без данных товаров (полный состав — на странице списка).
+    const productCount = Number(wishlist.productCount) || 0;
     const hasId = wishlist.id !== undefined && wishlist.id !== null;
 
     return (
@@ -42,22 +43,8 @@ const WishlistCard = ({wishlist, onEdit, onDelete}) => {
             <div className="mt-4 pt-4 border-t border-gray-100">
                 <div className="flex items-center gap-2 text-sm text-gray-500">
                     <FiPackage className="w-4 h-4"/>
-                    {products.length > 0
-                        ? `Товаров: ${products.length}`
-                        : 'Список пуст'}
+                    {productCount > 0 ? `Товаров: ${productCount}` : 'Список пуст'}
                 </div>
-                {products.length > 0 && (
-                    <ul className="mt-3 space-y-1.5">
-                        {products.slice(0, 4).map((p, idx) => (
-                            <li key={p.id ?? idx} className="text-sm text-gray-700 truncate">
-                                • {p.name || p.id}
-                            </li>
-                        ))}
-                        {products.length > 4 && (
-                            <li className="text-sm text-gray-400">и ещё {products.length - 4}…</li>
-                        )}
-                    </ul>
-                )}
             </div>
         </div>
     );

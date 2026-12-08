@@ -66,3 +66,15 @@ eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE}
+
+# Observability: actuator подключен ради профиля observability (application-observability.yaml).
+# Без этого профиля (в том числе в проде) все web-эндпоинты actuator закрыты.
+management:
+  tracing:
+    export:
+      # Boot 4: экспорт трасс включается только в профиле observability (application-observability.yaml)
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"

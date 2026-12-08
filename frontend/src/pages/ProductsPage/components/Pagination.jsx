@@ -1,7 +1,7 @@
 import React from 'react';
 import {FiChevronLeft, FiChevronRight} from 'react-icons/fi';
 
-const Pagination = ({page, totalPages, totalElements, size, onPageChange}) => {
+const Pagination = ({page, totalPages, totalElements, size, onPageChange, itemLabel = 'товаров'}) => {
     if (totalPages <= 1) return null;
 
     const pages = [];
@@ -22,7 +22,7 @@ const Pagination = ({page, totalPages, totalElements, size, onPageChange}) => {
     return (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-8">
             <p className="text-sm text-gray-500">
-                Показано {from}–{to} из {totalElements} товаров
+                Показано {from}–{to} из {totalElements} {itemLabel}
             </p>
             <div className="flex items-center gap-1">
                 <button

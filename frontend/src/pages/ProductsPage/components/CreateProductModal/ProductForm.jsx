@@ -12,7 +12,9 @@ const INITIAL_FORM = {
     status: PRODUCT_STATUS.ACTIVE,
 };
 
-const ProductForm = ({onClose}) => {
+// storeId — магазин продавца, в котором создается товар (обязателен для POST /products);
+// onCreated — вызывается после создания вместо обновления общего каталога.
+const ProductForm = ({onClose, storeId, onCreated}) => {
     const {createProduct, fetchProducts, categories, fetchCategories} = useStore();
 
     const [form, setForm] = useState(INITIAL_FORM);
@@ -119,6 +121,7 @@ const ProductForm = ({onClose}) => {
         setUploadProgress(0);
         try {
             const fd = new FormData();
+            if (storeId !== undefined && storeId !== null) fd.append('storeId', storeId);
             fd.append('name', form.name.trim());
             fd.append('description', form.description.trim());
             fd.append('brand', form.brand.trim());
@@ -143,9 +146,10 @@ const ProductForm = ({onClose}) => {
                 }
             });
 
-            if (response?.status === 201) {
+            if (response?.status === 201 || response?.status === 200) {
                 toast.success('Товар успешно создан!');
-                await fetchProducts();
+                if (onCreated) await onCreated(response.data);
+                else await fetchProducts();
                 onClose();
             } else {
                 toast.error(response?.data?.message || 'Не удалось создать товар');
@@ -153,6 +157,10 @@ const ProductForm = ({onClose}) => {
         } catch (error) {
             if (error?.message?.includes('already exists')) {
                 toast.error('Товар с таким артикулом уже существует');
+            } else if (error?.status === 409) {
+                toast.error('Магазин или продавец заблокирован — товар создать нельзя');
+            } else if (error?.status === 403) {
+                toast.error('Нет доступа к этому магазину');
             } else {
                 toast.error(error?.message || 'Не удалось создать товар');
             }

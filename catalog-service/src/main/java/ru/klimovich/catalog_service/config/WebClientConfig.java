@@ -1,5 +1,6 @@
 package ru.klimovich.catalog_service.config;
 
+import io.micrometer.observation.ObservationRegistry;
 import io.netty.channel.ChannelOption;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.context.annotation.Bean;
@@ -15,7 +16,7 @@ public class WebClientConfig {
 
     @Bean
     @LoadBalanced
-    public WebClient.Builder loadBalancedWebClientBuilder() {
+    public WebClient.Builder loadBalancedWebClientBuilder(ObservationRegistry observationRegistry) {
         HttpClient httpClient = HttpClient.create()
                 .option(
                         ChannelOption.CONNECT_TIMEOUT_MILLIS,
@@ -24,6 +25,8 @@ public class WebClientConfig {
                 .responseTimeout(Duration.ofSeconds(5));
 
         return WebClient.builder()
+                // метрики http.client.requests и передача traceparent в вызываемый сервис
+                .observationRegistry(observationRegistry)
                 .clientConnector(
                         new ReactorClientHttpConnector(httpClient)
                 );

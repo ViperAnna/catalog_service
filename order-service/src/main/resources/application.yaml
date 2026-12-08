@@ -42,3 +42,8 @@ server:
 
 catalog-service:
   url: ${CATALOG_SERVICE_URL}
+
+# Observability: трассировка включается только в профиле observability (application-observability.yaml)
+management:
+  tracing:
+    enabled: false

@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {toast} from 'react-hot-toast';
-import {FiSave, FiTrash2, FiUser} from 'react-icons/fi';
+import {FiBriefcase, FiChevronRight, FiSave, FiTrash2, FiUser} from 'react-icons/fi';
+import {Link} from 'react-router-dom';
 import {useAuthStore} from '../../store/useAuthStore';
 import LoadingState from '../../components/LoadingState';
 import DeleteConfirmationModal from './components/DeleteConfirmationModal';
@@ -39,6 +40,8 @@ const validate = (form) => {
 
 const ProfilePage = () => {
     const {profile, dbProfile, fetchMe, updateMe, deleteMe, logout} = useAuthStore();
+    const isBuyer = useAuthStore((s) => s.isBuyer);
+    const authEnabled = useAuthStore((s) => s.authEnabled);
 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -159,6 +162,21 @@ const ProfilePage = () => {
                         </span>
                     ))}
                 </div>
+            )}
+
+            {(!authEnabled || isBuyer()) && (
+                <Link
+                    to="/seller-application"
+                    className="flex items-center gap-4 p-4 mb-6 bg-white rounded-2xl border border-gray-100 shadow-sm hover:border-green-200 hover:shadow-md transition-all">
+                    <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center">
+                        <FiBriefcase className="w-5 h-5 text-emerald-600"/>
+                    </div>
+                    <div className="flex-1">
+                        <p className="font-semibold text-gray-800">Стать продавцом</p>
+                        <p className="text-sm text-gray-500">Подать заявку или посмотреть ее статус</p>
+                    </div>
+                    <FiChevronRight className="w-5 h-5 text-gray-400"/>
+                </Link>
             )}
 
             <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-6">

@@ -1,0 +1,44 @@
+# Prometheus: сбор метрик Spring Boot сервисов (локально, compose-профиль observability).
+# Цели: внутренние DNS-имена Docker (container_name) и management-порт 8091 (профиль Spring observability).
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: spring-boot
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [ 'catalog-service:8091' ]
+        labels:
+          service: catalog-service
+      - targets: [ 'user-service:8091' ]
+        labels:
+          service: user-service
+      - targets: [ 'seller-service:8091' ]
+        labels:
+          service: seller-service
+      - targets: [ 'order-service:8091' ]
+        labels:
+          service: order-service
+      - targets: [ 'notification-service:8091' ]
+        labels:
+          service: notification-service
+      - targets: [ 'api-gateway:8091' ]
+        labels:
+          service: api-gateway
+      - targets: [ 'discovery-service:8091' ]
+        labels:
+          service: discovery-service
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [ 'localhost:9090' ]
+
+  # Zipkin: количество принятых спанов (zipkin_collector_*)
+  - job_name: zipkin
+    metrics_path: /prometheus
+    static_configs:
+      - targets: [ 'zipkin:9411' ]
+        labels:
+          service: zipkin

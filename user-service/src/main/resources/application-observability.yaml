@@ -1,0 +1,43 @@
+management:
+  tracing:
+    enabled: true                 # в базовом конфиге false (прод)
+    sampling:
+      probability: 1.0            # локально трассируем 100% запросов (по умолчанию 0.1)
+    propagation:
+      type: w3c                   # заголовок traceparent, одинаково во всех сервисах
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans
+  server:
+    port: 8091
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+        exclude: env,configprops,beans,heapdump,threaddump,loggers,mappings,shutdown
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        http.client.requests: true
+      slo:
+        http.server.requests: 100ms,300ms,1s
+
+server:
+  tomcat:
+    mbeanregistry:
+      enabled: true
+
+spring:
+  kafka:
+    template:
+      # producer добавляет traceparent в заголовки сообщения
+      observation-enabled: true
+    listener:
+      # consumer продолжает трассу из заголовков сообщения
+      observation-enabled: true

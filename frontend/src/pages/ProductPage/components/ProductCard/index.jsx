@@ -12,11 +12,14 @@ import ProductCategories from './ProductCategories.jsx';
 import ProductStats from './ProductStats.jsx';
 import DeleteConfirmationModal from './DeleteConfirmationModal.jsx';
 import AddToWishlistButton from '../../../../components/AddToWishlistButton.jsx';
+import AddToCartButton from '../../../../components/AddToCartButton.jsx';
 import {urlToImageFile} from '../../../../utils/imageFile.js';
+import {useCatalogPermissions} from '../../../../hooks/useCatalogPermissions.js';
 
 const ProductCard = ({product, onSuccess}) => {
     const navigate = useNavigate();
     const {updateProduct, deleteProduct, categories, fetchCategories} = useStore();
+    const {canManageProduct} = useCatalogPermissions();
 
     const [isEditing, setIsEditing] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -214,17 +217,19 @@ const ProductCard = ({product, onSuccess}) => {
                 )}
 
                 <div className="md:w-3/5 p-8">
-                    <ProductActionButtons
-                        isEditing={isEditing}
-                        hasChanges={hasChanges}
-                        isValid={isValid}
-                        isSubmitting={isSubmitting}
-                        isDeleting={isDeleting}
-                        onEditClick={handleEditClick}
-                        onSaveClick={handleSaveClick}
-                        onCancelClick={handleCancelClick}
-                        onDeleteClick={() => setShowDeleteModal(true)}
-                    />
+                    {canManageProduct(product) && (
+                        <ProductActionButtons
+                            isEditing={isEditing}
+                            hasChanges={hasChanges}
+                            isValid={isValid}
+                            isSubmitting={isSubmitting}
+                            isDeleting={isDeleting}
+                            onEditClick={handleEditClick}
+                            onSaveClick={handleSaveClick}
+                            onCancelClick={handleCancelClick}
+                            onDeleteClick={() => setShowDeleteModal(true)}
+                        />
+                    )}
 
                     <div className="mb-2">
                         {isEditing ? (
@@ -277,7 +282,8 @@ const ProductCard = ({product, onSuccess}) => {
                     </div>
 
                     {!isEditing && (
-                        <div className="mb-4">
+                        <div className="mb-4 flex flex-wrap gap-3">
+                            <AddToCartButton productId={product.id} status={product.status} variant="full"/>
                             <AddToWishlistButton productId={product.id} variant="full"/>
                         </div>
                     )}

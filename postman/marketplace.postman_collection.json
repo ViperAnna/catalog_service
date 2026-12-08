@@ -1,0 +1,2913 @@
+{
+  "info": {
+    "name": "Marketplace — сценарии проверки",
+    "description": "Сквозные сценарии проверки микросервисов через api-gateway. Папки 00–14 выполняются по порядку: каждая сохраняет id для следующих.\n\n## Подготовка\n1. Импортируйте коллекцию и окружение (`prod` или `local`), выберите окружение.\n2. Settings → Working directory: корень репозитория `catalog_service` (оттуда берутся картинки для multipart-запросов).\n3. Заведите тестовые аккаунты (регистрация на фронтенде) и заполните в окружении `<role>_username` / `<role>_password`:\n   - `user` — покупатель (роль USER);\n   - `moderator`, `admin` — выдайте роли MODERATOR / ADMIN в админке Keycloak;\n   - `seller` — НЕ регистрируйте: это email из заявки, аккаунт создастся при одобрении (папка 05).\n4. У каждого тестового аккаунта в Keycloak: Email verified = ON, Required user actions пусто — иначе токен не выдаётся.\n\n## Токены\nСкрипт коллекции берёт роль из префикса имени запроса (`[USER]`, `[SELLER]`, `[MODERATOR]`, `[ADMIN]`, `[ANON]`) и сам получает токен через Keycloak password grant клиентом `kcClientId` (по умолчанию `admin-cli`: в вашем realm он публичный и с включённым password grant). Токен кешируется до истечения (5 минут).\n\nЗапасной вариант: вставьте токен из DevTools браузера (заголовок `Authorization` любого запроса `/api`) в переменную окружения `<role>_token` — он имеет приоритет.\n\n## Запуск\n- Runner: папки 00–04 → ручной шаг из описания 05 → 05 → 06–11, 13, 14. Папку 99 — только вручную.\n- Новый прогон: очистите переменную коллекции `runId` и укажите новый `seller_username` (email не должен существовать в Keycloak).\n- Newman: `newman run postman/marketplace.postman_collection.json -e postman/prod.postman_environment.json --folder \"01 Каталог (аноним)\" --working-dir .`",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Уникальный суффикс для имён, ИНН, телефонов. Для нового прогона очистите переменную runId.",
+          "if (!pm.collectionVariables.get(\"runId\")) {",
+          "    pm.collectionVariables.set(\"runId\", String(Date.now()).slice(-6));",
+          "}",
+          "",
+          "// Роль берётся из префикса имени запроса: [USER], [SELLER], [MODERATOR], [ADMIN]; [ANON] — без токена.",
+          "const match = pm.info.requestName.match(/^\\[(USER|SELLER|MODERATOR|ADMIN|ANON)\\]/);",
+          "const role = match ? match[1].toLowerCase() : \"anon\";",
+          "",
+          "const setAuth = (token) => pm.request.headers.upsert({key: \"Authorization\", value: \"Bearer \" + token});",
+          "",
+          "if (role === \"anon\") {",
+          "    pm.request.headers.remove(\"Authorization\");",
+          "} else if (pm.variables.get(role + \"_token\")) {",
+          "    // Токен, вставленный вручную (например, из DevTools браузера), имеет приоритет.",
+          "    setAuth(pm.variables.get(role + \"_token\"));",
+          "} else {",
+          "    const cached = pm.collectionVariables.get(\"_token_\" + role);",
+          "    const exp = Number(pm.collectionVariables.get(\"_token_exp_\" + role) || 0);",
+          "    if (cached && Date.now() < exp - 30000) {",
+          "        setAuth(cached);",
+          "    } else {",
+          "        const username = pm.variables.get(role + \"_username\");",
+          "        const password = pm.variables.get(role + \"_password\");",
+          "        if (!username || !password) {",
+          "            pm.test(\"Заданы \" + role + \"_username и \" + role + \"_password в окружении\", () => pm.expect.fail(\"нет учётных данных\"));",
+          "        } else {",
+          "            pm.sendRequest({",
+          "                url: pm.variables.get(\"kcUrl\") + \"/realms/\" + pm.variables.get(\"realm\") + \"/protocol/openid-connect/token\",",
+          "                method: \"POST\",",
+          "                header: {\"Content-Type\": \"application/x-www-form-urlencoded\"},",
+          "                body: {",
+          "                    mode: \"urlencoded\",",
+          "                    urlencoded: [",
+          "                        {key: \"grant_type\", value: \"password\"},",
+          "                        {key: \"client_id\", value: pm.variables.get(\"kcClientId\")},",
+          "                        {key: \"username\", value: username},",
+          "                        {key: \"password\", value: password},",
+          "                        {key: \"scope\", value: \"openid\"},",
+          "                    ],",
+          "                },",
+          "            }, (err, res) => {",
+          "                if (err || res.code !== 200) {",
+          "                    const reason = err ? err.message : res.code + \" \" + res.text();",
+          "                    console.error(\"Не удалось получить токен \" + role + \": \" + reason);",
+          "                    pm.test(\"Токен \" + role + \" получен\", () => pm.expect.fail(reason));",
+          "                    return;",
+          "                }",
+          "                const body = res.json();",
+          "                pm.collectionVariables.set(\"_token_\" + role, body.access_token);",
+          "                pm.collectionVariables.set(\"_token_exp_\" + role, String(Date.now() + body.expires_in * 1000));",
+          "                setAuth(body.access_token);",
+          "            });",
+          "        }",
+          "    }",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "categoryId",
+      "value": ""
+    },
+    {
+      "key": "productId",
+      "value": ""
+    },
+    {
+      "key": "productName",
+      "value": ""
+    },
+    {
+      "key": "userKeycloakId",
+      "value": ""
+    },
+    {
+      "key": "wishlistId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "sellerId",
+      "value": ""
+    },
+    {
+      "key": "storeId",
+      "value": ""
+    },
+    {
+      "key": "changeRequestId",
+      "value": ""
+    },
+    {
+      "key": "sellerProductId",
+      "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": ""
+    },
+    {
+      "key": "unblockApplicationId",
+      "value": ""
+    },
+    {
+      "key": "newCategoryId",
+      "value": ""
+    },
+    {
+      "key": "deletionApplicationId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 Доступность и токены",
+      "description": "Проверка, что gateway, Keycloak и учётные записи настроены. Если здесь что-то падает — дальше идти бессмысленно.\n\n- 503 на `/api/**` — сервис не зарегистрирован в Eureka.\n- Ошибка получения токена `invalid_grant` / `Account is not fully set up` — у пользователя в Keycloak остались Required actions (Verify email, Update password) или не подтверждён email.",
+      "item": [
+        {
+          "name": "[ANON] Keycloak: OpenID configuration",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{kcUrl}}/realms/{{realm}}/.well-known/openid-configuration"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "console.log(\"issuer:\", j.issuer);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Gateway → catalog: категории",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/categories"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Токен покупателя",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{kcUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const h = pm.request.headers.get(\"Authorization\") || \"\";",
+                  "const payload = JSON.parse(decodeURIComponent(escape(atob(h.replace(\"Bearer \", \"\").split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\")))));",
+                  "console.log(\"USER: iss =\", payload.iss, \"roles =\", (payload.realm_access || {}).roles);",
+                  "pm.test(\"В токене есть роль USER\", () => pm.expect((payload.realm_access || {}).roles).to.include(\"USER\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Токен модератора",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{kcUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const h = pm.request.headers.get(\"Authorization\") || \"\";",
+                  "const payload = JSON.parse(decodeURIComponent(escape(atob(h.replace(\"Bearer \", \"\").split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\")))));",
+                  "console.log(\"MODERATOR: iss =\", payload.iss, \"roles =\", (payload.realm_access || {}).roles);",
+                  "pm.test(\"В токене есть роль MODERATOR\", () => pm.expect((payload.realm_access || {}).roles).to.include(\"MODERATOR\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ADMIN] Токен администратора",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{kcUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const h = pm.request.headers.get(\"Authorization\") || \"\";",
+                  "const payload = JSON.parse(decodeURIComponent(escape(atob(h.replace(\"Bearer \", \"\").split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\")))));",
+                  "console.log(\"ADMIN: iss =\", payload.iss, \"roles =\", (payload.realm_access || {}).roles);",
+                  "pm.test(\"В токене есть роль ADMIN\", () => pm.expect((payload.realm_access || {}).roles).to.include(\"ADMIN\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 Каталог (аноним)",
+      "description": "Публичные запросы catalog-service. Сохраняет `categoryId` и `productId` (первый ACTIVE-товар) для следующих шагов. Если каталог пуст — сначала запустите генератор данных (профиль `generate-data`).",
+      "item": [
+        {
+          "name": "[ANON] Все категории",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/categories"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Категорий больше 0\", () => pm.expect(j.length).to.be.above(0));",
+                  "{ const v = j[0] && j[0].id; pm.test(\"Сохранено categoryId\", () => pm.expect(v, \"id первой категории\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"categoryId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Категория по id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/categories/{{categoryId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"id совпадает\", () => pm.expect(j.id).to.eql(pm.collectionVariables.get(\"categoryId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товары (страница)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products?page=0&size=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "const list = j.content || [];",
+                  "pm.test(\"Товаров больше 0\", () => pm.expect(list.length).to.be.above(0));",
+                  "{ const v = (list.find(p => p.status === \"ACTIVE\") || list[0] || {}).id; pm.test(\"Сохранено productId\", () => pm.expect(v, \"id товара\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"productId\", String(v)); }",
+                  "{ const v = (list.find(p => p.status === \"ACTIVE\") || list[0] || {}).name; pm.test(\"Сохранено productName\", () => pm.expect(v, \"имя товара\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"productName\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товары категории",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products?categoryId={{categoryId}}&page=0&size=5"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товар по id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products/{{productId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"id совпадает\", () => pm.expect(j.id).to.eql(pm.collectionVariables.get(\"productId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Поиск товара по имени",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products/productByName/{{productName}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товары по списку id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/products/by-ids",
+            "body": {
+              "mode": "raw",
+              "raw": "[\"{{productId}}\"]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Вернулся 1 товар\", () => pm.expect(j.length).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Нельзя: создать товар без токена (401)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Профиль покупателя (user-service)",
+      "description": "Первый `GET /users/me` создаёт запись пользователя в user-service. Сохраняет `userKeycloakId` для админских запросов.",
+      "item": [
+        {
+          "name": "[USER] Мой профиль",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/users/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.keycloakUserId; pm.test(\"Сохранено userKeycloakId\", () => pm.expect(v, \"userKeycloakId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"userKeycloakId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Изменить профиль",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/users/me",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "firstName",
+                  "value": "Тест",
+                  "type": "text"
+                },
+                {
+                  "key": "lastName",
+                  "value": "Покупатель",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "+7900{{runId}}1",
+                  "type": "text"
+                },
+                {
+                  "key": "nicknameTelegram",
+                  "value": "tg_{{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "address.country",
+                  "value": "Россия",
+                  "type": "text"
+                },
+                {
+                  "key": "address.city",
+                  "value": "Москва",
+                  "type": "text"
+                },
+                {
+                  "key": "address.street",
+                  "value": "Тестовая",
+                  "type": "text"
+                },
+                {
+                  "key": "address.numberOfHouse",
+                  "value": "1",
+                  "type": "text"
+                },
+                {
+                  "key": "address.postalCode",
+                  "value": "101000",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Профиль после изменения",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/users/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Имя обновилось\", () => pm.expect(j.firstName).to.eql(\"Тест\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Нельзя: профиль без токена (401)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/users/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Вишлисты (user-service + catalog)",
+      "description": "Полный цикл вишлиста. Добавление товара проверяет связь user-service → catalog-service.",
+      "item": [
+        {
+          "name": "[USER] Создать вишлист",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/wishlists",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Тестовый вишлист {{runId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено wishlistId\", () => pm.expect(v, \"wishlistId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"wishlistId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Мои вишлисты",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wishlists"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Добавить товар в вишлист",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/wishlists/{{wishlistId}}/products/{{productId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Вишлист по id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wishlists/{{wishlistId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Товар в вишлисте\", () => pm.expect(pm.response.text()).to.include(pm.collectionVariables.get(\"productId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Переименовать вишлист",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/wishlists/{{wishlistId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Переименованный {{runId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Убрать товар из вишлиста",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/wishlists/{{wishlistId}}/products/{{productId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Удалить вишлист",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/wishlists/{{wishlistId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200 или 204\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Нельзя: вишлисты без токена (401)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wishlists"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Заявка на продавца (покупатель)",
+      "description": "Покупатель подаёт заявку REGISTRATION. **Email заявки = `seller_username` из окружения**: после одобрения user-service создаст в Keycloak НОВЫЙ аккаунт продавца с этим логином. Email не должен быть занят ни одним аккаунтом Keycloak (иначе 409).",
+      "item": [
+        {
+          "name": "[USER] Подать заявку на продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/seller-applications/registration",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerName\": \"Продавец {{runId}}\",\n  \"inn\": \"77{{runId}}00\",\n  \"phoneNumber\": \"+7999{{runId}}1\",\n  \"email\": \"{{seller_username}}\",\n  \"paymentAccount\": \"407028100000{{runId}}00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено applicationId\", () => pm.expect(v, \"applicationId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"applicationId\", String(v)); }",
+                  "pm.test(\"Статус заявки PENDING\", () => pm.expect(String(j.sellerApplicationStatus)).to.match(/PENDING/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Моя заявка",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/seller-applications/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] История моих заявок",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/seller-applications/history"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Нельзя: магазины без роли SELLER (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/stores"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Нельзя: модерация без роли MODERATOR (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/seller-applications/pending"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Модерация заявки продавца",
+      "description": "Модератор одобряет заявку. При одобрении user-service по gRPC создаёт аккаунт продавца в Keycloak и отправляет письмо (SMTP Keycloak).\n\n**Ручной шаг после одобрения:** в админке Keycloak (`/auth/admin` → realm `user-service-realm` → Users → `{{seller_username}}`):\n1. Credentials → Set password, Temporary = OFF (то же значение, что `seller_password` в окружении).\n2. Details → убрать Required user actions (Update Password, Verify Email), Email verified = ON.\n\nБез этого токен продавца не выдаётся, и папки 06+ упадут.",
+      "item": [
+        {
+          "name": "[MODERATOR] Заявки на рассмотрении",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/seller-applications/pending"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Наша заявка в списке\", () => pm.expect(j.map(a => String(a.id))).to.include(pm.collectionVariables.get(\"applicationId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Заявка по id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/seller-applications/{{applicationId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Одобрить заявку",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/seller-applications/{{applicationId}}/approve"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Заявка после одобрения",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/seller-applications/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "console.log(\"Статус заявки:\", j.sellerApplicationStatus);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 Продавец и магазин (seller-service)",
+      "description": "Работа под аккаунтом продавца (только роль SELLER). Перед запуском выполните ручной шаг из папки 05.",
+      "item": [
+        {
+          "name": "[SELLER] Токен продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{kcUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const h = pm.request.headers.get(\"Authorization\") || \"\";",
+                  "const payload = JSON.parse(decodeURIComponent(escape(atob(h.replace(\"Bearer \", \"\").split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\")))));",
+                  "console.log(\"SELLER: iss =\", payload.iss, \"roles =\", (payload.realm_access || {}).roles);",
+                  "pm.test(\"В токене есть роль SELLER\", () => pm.expect((payload.realm_access || {}).roles).to.include(\"SELLER\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Мой аккаунт продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/sellers/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено sellerId\", () => pm.expect(v, \"sellerId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"sellerId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Мои заявки",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/seller-applications/history"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Создать магазин",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/stores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeName\": \"Магазин {{runId}}\",\n  \"description\": \"Тестовый магазин из Postman\",\n  \"email\": \"store{{runId}}@example.com\",\n  \"phoneNumber\": \"+7911{{runId}}2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено storeId\", () => pm.expect(v, \"storeId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"storeId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Мои магазины",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/stores"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Магазин по id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/stores/{{storeId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Запрос на изменение магазина",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/stores/{{storeId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeName\": \"Магазин {{runId}} изм\",\n  \"description\": \"Описание после модерации\",\n  \"email\": \"store{{runId}}@example.com\",\n  \"phoneNumber\": \"+7911{{runId}}2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 202\", () => pm.response.to.have.status(202));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено changeRequestId\", () => pm.expect(v, \"changeRequestId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"changeRequestId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Запросы на изменение магазина",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/stores/{{storeId}}/change-requests"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Нельзя: вишлисты продавцу (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wishlists"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Нельзя: корзина продавцу (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/cart"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Нельзя: модерация продавцу (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/seller-applications/pending"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 Модерация изменений магазина",
+      "description": "Модератор одобряет изменение магазина из папки 06.",
+      "item": [
+        {
+          "name": "[MODERATOR] Изменения на рассмотрении",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/store-change-requests/pending"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Наш запрос в списке\", () => pm.expect(j.map(r => String(r.id))).to.include(pm.collectionVariables.get(\"changeRequestId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Запрос на изменение по id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/store-change-requests/{{changeRequestId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Одобрить изменение",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/store-change-requests/{{changeRequestId}}/approve"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Магазин после одобрения",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/stores/{{storeId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Название обновилось\", () => pm.expect(j.storeName).to.include(\"изм\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 Товары продавца (catalog-service)",
+      "description": "Создание товара multipart-запросом с картинкой (загрузка в MinIO). Файлы берутся из репозитория: в Postman → Settings → Working directory укажите корень репозитория `catalog_service`.",
+      "item": [
+        {
+          "name": "[SELLER] Создать товар",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/products",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "storeId",
+                  "value": "{{storeId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "name",
+                  "value": "Тестовый товар {{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Товар, созданный из Postman",
+                  "type": "text"
+                },
+                {
+                  "key": "brand",
+                  "value": "TestBrand",
+                  "type": "text"
+                },
+                {
+                  "key": "price",
+                  "value": "1999.90",
+                  "type": "text"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "catalog-service/src/main/resources/image/categories/garden.jpg"
+                },
+                {
+                  "key": "articleNumber",
+                  "value": "ART-{{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "categories",
+                  "value": "{{categoryId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "characteristic.attributes[color]",
+                  "value": "черный",
+                  "type": "text"
+                },
+                {
+                  "key": "characteristic.attributes[weight]",
+                  "value": "600 г",
+                  "type": "text"
+                },
+                {
+                  "key": "tag",
+                  "value": "тест",
+                  "type": "text"
+                },
+                {
+                  "key": "tag",
+                  "value": "postman",
+                  "type": "text"
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Товары моего магазина",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products/stores/{{storeId}}/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "const mine = j.find(p => p.name === \"Тестовый товар \" + pm.collectionVariables.get(\"runId\"));",
+                  "{ const v = mine && mine.id; pm.test(\"Сохранено sellerProductId\", () => pm.expect(v, \"созданный товар\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"sellerProductId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товар продавца виден в каталоге",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products/{{sellerProductId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Картинка загружена\", () => pm.expect(JSON.stringify(j)).to.match(/products\\//));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Изменить товар",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/products/{{sellerProductId}}",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Тестовый товар {{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Товар, созданный из Postman",
+                  "type": "text"
+                },
+                {
+                  "key": "brand",
+                  "value": "TestBrand",
+                  "type": "text"
+                },
+                {
+                  "key": "price",
+                  "value": "1499.90",
+                  "type": "text"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "catalog-service/src/main/resources/image/categories/tools.jpg"
+                },
+                {
+                  "key": "articleNumber",
+                  "value": "ART-{{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "categories",
+                  "value": "{{categoryId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "characteristic.attributes[color]",
+                  "value": "черный",
+                  "type": "text"
+                },
+                {
+                  "key": "characteristic.attributes[weight]",
+                  "value": "600 г",
+                  "type": "text"
+                },
+                {
+                  "key": "tag",
+                  "value": "тест",
+                  "type": "text"
+                },
+                {
+                  "key": "tag",
+                  "value": "postman",
+                  "type": "text"
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товар после изменения",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products/{{sellerProductId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Цена обновилась\", () => pm.expect(Number(j.price)).to.eql(1499.9));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Нельзя: покупатель создаёт товар (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/products",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "storeId",
+                  "value": "{{storeId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "name",
+                  "value": "Тестовый товар {{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Товар, созданный из Postman",
+                  "type": "text"
+                },
+                {
+                  "key": "brand",
+                  "value": "TestBrand",
+                  "type": "text"
+                },
+                {
+                  "key": "price",
+                  "value": "1999.90",
+                  "type": "text"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "catalog-service/src/main/resources/image/categories/garden.jpg"
+                },
+                {
+                  "key": "articleNumber",
+                  "value": "ART-{{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "categories",
+                  "value": "{{categoryId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "characteristic.attributes[color]",
+                  "value": "черный",
+                  "type": "text"
+                },
+                {
+                  "key": "characteristic.attributes[weight]",
+                  "value": "600 г",
+                  "type": "text"
+                },
+                {
+                  "key": "tag",
+                  "value": "тест",
+                  "type": "text"
+                },
+                {
+                  "key": "tag",
+                  "value": "postman",
+                  "type": "text"
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 Корзина (order-service)",
+      "description": "Использует товар продавца `sellerProductId` из папки 08.",
+      "item": [
+        {
+          "name": "[USER] Добавить товар в корзину",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/cart/items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{sellerProductId}}\",\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Моя корзина",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/cart"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"В корзине есть позиции\", () => pm.expect(j.itemsCount).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Изменить количество",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/cart/items/{{sellerProductId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Количество 3\", () => pm.expect(j.quantity).to.eql(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Удалить позицию",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/cart/items/{{sellerProductId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Нельзя: количество 0 (400)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/cart/items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{sellerProductId}}\",\n  \"quantity\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Снова добавить для заказа",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/cart/items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{sellerProductId}}\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Нельзя: корзина без токена (401)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/cart"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10 Заказы (order-service)",
+      "description": "Оформление заказа из корзины и отмена. События заказа уходят в Kafka → notification-service (проверка — папка 12).",
+      "item": [
+        {
+          "name": "[USER] Оформить заказ",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено orderId\", () => pm.expect(v, \"orderId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"orderId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Мои заказы",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/orders?page=0&size=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Заказ в списке\", () => pm.expect(j.content.map(o => o.id)).to.include(pm.collectionVariables.get(\"orderId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Заказ по id",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/orders/{{orderId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Отменить заказ",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/orders/{{orderId}}/cancel"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Заказ отменён\", () => pm.expect(j.cancelledAt).to.exist);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Корзина после заказа пуста",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/cart"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Корзина пуста\", () => pm.expect(j.itemsCount).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "11 Блокировки (модератор)",
+      "description": "Блокировка магазина и продавца. Каталог узнаёт о блокировке через Kafka, поэтому проверка товара может отставать на несколько секунд.",
+      "item": [
+        {
+          "name": "[MODERATOR] Заблокировать магазин",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/stores/{{storeId}}/block"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товар заблокированного магазина",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products/{{sellerProductId}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Товар скрыт или помечен как заблокированный\", () => {",
+                  "    if (pm.response.code === 404) return;",
+                  "    pm.expect(pm.response.json().storeBlocked, \"storeBlocked\").to.eql(true);",
+                  "});",
+                  "console.log(\"Статус:\", pm.response.code, \"— синхронизация идёт через Kafka; если тест упал, повторите запрос через несколько секунд.\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Разблокировать магазин",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/stores/{{storeId}}/unblock"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Заблокировать продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/sellers/{{sellerId}}/block"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Товар заблокированного продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/products/{{sellerProductId}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Товар скрыт или помечен как заблокированный\", () => {",
+                  "    if (pm.response.code === 404) return;",
+                  "    pm.expect(pm.response.json().sellerBlocked, \"sellerBlocked\").to.eql(true);",
+                  "});",
+                  "console.log(\"Статус:\", pm.response.code, \"— синхронизация идёт через Kafka; если тест упал, повторите запрос через несколько секунд.\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Заявка на разблокировку",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/seller-applications/unblock",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Проверка из Postman: прошу разблокировать\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено unblockApplicationId\", () => pm.expect(v, \"unblockApplicationId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"unblockApplicationId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Одобрить разблокировку",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/seller-applications/{{unblockApplicationId}}/approve"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Аккаунт после разблокировки",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/sellers/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "console.log(\"sellerStatus:\", j.sellerStatus);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12 Уведомления (notification-service) — вручную",
+      "description": "У notification-service нет REST-эндпоинтов: он только читает события из Kafka (`OrderEventConsumer`, `SellerEventConsumer`, `UserCreatedEventConsumer`) и отправляет письма. Маршрут gateway `/notifications/**` никуда не ведёт.\n\nКак проверить после папок 04–11:\n- Kafka UI (`http://localhost:8082` через SSH-туннель на прод, `http://localhost:8081` локально): в топиках появились сообщения, consumer-группа notification-service без лага.\n- `docker logs notification-service --tail 100`: обработка событий без ошибок.\n- Почта: локально — Mailpit `http://localhost:8025`, на проде — ящики из тестовых данных.",
+      "item": []
+    },
+    {
+      "name": "13 Администрирование пользователей (ADMIN)",
+      "description": "Использует `userKeycloakId` из папки 02.",
+      "item": [
+        {
+          "name": "[ADMIN] Все пользователи",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/admin/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Покупатель в списке\", () => pm.expect(j.map(u => u.keycloakUserId)).to.include(pm.collectionVariables.get(\"userKeycloakId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ADMIN] Пользователь по keycloakId",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/admin/users/{{userKeycloakId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ADMIN] Изменить пользователя",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/admin/users/{{userKeycloakId}}",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "nicknameTelegram",
+                  "value": "adm_{{runId}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Нельзя: админка покупателю (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/admin/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Нельзя: админка без токена (401)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/admin/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "14 Категории (ADMIN)",
+      "description": "CRUD категорий с загрузкой картинки в MinIO. В конце созданная категория удаляется.",
+      "item": [
+        {
+          "name": "[ADMIN] Создать категорию",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/categories",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Тест {{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Категория из Postman",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "catalog-service/src/main/resources/image/categories/garden.jpg"
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ANON] Найти созданную категорию",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/categories"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "const c = j.find(x => x.name === \"Тест \" + pm.collectionVariables.get(\"runId\"));",
+                  "{ const v = c && c.id; pm.test(\"Сохранено newCategoryId\", () => pm.expect(v, \"созданная категория\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"newCategoryId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ADMIN] Изменить категорию",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/categories/{{newCategoryId}}",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "description",
+                  "value": "Описание изменено",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Нельзя: категории покупателю (403)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/categories",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Нельзя {{runId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "catalog-service/src/main/resources/image/categories/garden.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[ADMIN] Удалить категорию",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/categories/{{newCategoryId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200 или 204\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "99 Очистка и необратимые операции — только вручную",
+      "description": "**Не запускайте папку целиком в Runner.** Запросы удаляют тестовые данные и аккаунты. Выполняйте по одному, когда проверка закончена.",
+      "item": [
+        {
+          "name": "[SELLER] Удалить товар",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/products/{{sellerProductId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Заявка на изменение данных продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/seller-applications/update",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "phoneNumber",
+                  "value": "+7999{{runId}}3",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "{{seller_username}}",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentAccount",
+                  "value": "407028100000{{runId}}11",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Отклонить заявку (пример)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/moderator/seller-applications/{{applicationId}}/reject",
+            "description": "Работает только для заявки в статусе PENDING. Подставьте нужный id в переменную applicationId.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"moderatorComment\": \"Отклонено при тестировании\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200 или 204\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Удалить магазин",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/stores/{{storeId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[SELLER] Заявка на удаление продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/seller-applications/deletion",
+            "description": "После одобрения модератором аккаунт продавца в Keycloak будет удалён.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Тестирование завершено\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "{ const v = j.id; pm.test(\"Сохранено deletionApplicationId\", () => pm.expect(v, \"deletionApplicationId\").to.exist); if (v !== undefined && v !== null) pm.collectionVariables.set(\"deletionApplicationId\", String(v)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[MODERATOR] Одобрить удаление продавца",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/moderator/seller-applications/{{deletionApplicationId}}/approve"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Очистить корзину",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/cart"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[USER] Удалить свой аккаунт",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/users/me",
+            "description": "Удаляет покупателя. Только если тестовый аккаунт больше не нужен."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

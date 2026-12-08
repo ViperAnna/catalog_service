@@ -18,6 +18,7 @@ import ru.klimovich.user_service.service.WishlistService;
 import ru.klimovich.user_service.util.MessageKeys;
 import ru.klimovich.user_service.util.builder.WishlistResponseBuilder;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -62,6 +63,7 @@ public class WishlistServiceImpl implements WishlistService {
                 .map(wishlist -> {
                     WishlistShortResponse response = wishlistMapper.toShortDTO(wishlist);
                     response.setProductCount(wishlist.getProductIds().size());
+                    response.setProductIds(new ArrayList<>(wishlist.getProductIds()));
                     return response;
                 })
 

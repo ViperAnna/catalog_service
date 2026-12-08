@@ -11,6 +11,8 @@ services:
       - .env.mongodb
       - .env.minio
       - .env.kafka
+    environment:
+      SPRING_PROFILES_ACTIVE: observability
     volumes:
       - ./logs:/app/logs
     depends_on:
@@ -34,6 +36,8 @@ services:
       - .env.user
       - .env.postgres
       - .env.kafka
+    environment:
+      SPRING_PROFILES_ACTIVE: observability
     volumes:
       - ./logs:/app/logs
     depends_on:
@@ -50,11 +54,13 @@ services:
     build: ./notification-service
     container_name: notification-service
     expose:
-      - "8080"
+      - "8082"
     env_file:
       - .env.notification
       - .env.postgres
       - .env.kafka
+    environment:
+      SPRING_PROFILES_ACTIVE: observability
     volumes:
       - ./logs:/app/logs
     depends_on:
@@ -69,11 +75,13 @@ services:
     build: ./seller-service
     container_name: seller-service
     expose:
-      - "8080"
+      - "8085"
     env_file:
       - .env.seller
       - .env.postgres
       - .env.kafka
+    environment:
+      SPRING_PROFILES_ACTIVE: observability
     volumes:
       - ./logs:/app/logs
     depends_on:
@@ -90,11 +98,13 @@ services:
     build: ./order-service
     container_name: order-service
     expose:
-      - "8080"
+      - "8086"
     env_file:
       - .env.order
       - .env.postgres
       - .env.kafka
+    environment:
+      SPRING_PROFILES_ACTIVE: observability
     volumes:
       - ./logs:/app/logs
     depends_on:
@@ -108,7 +118,11 @@ services:
 
   # ----------Frontend----------
   front:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        # Локальная сборка: frontend/.env.docker (вход через локальный Keycloak localhost:8181)
+        BUILD_MODE: docker
     container_name: front
     ports:
       - "80:80"
@@ -123,6 +137,8 @@ services:
     env_file:
       - .env.kafka
       - .env.gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: observability
     ports:
       - "8080:8080"
     depends_on:
@@ -134,6 +150,8 @@ services:
   discovery-service:
     build: ./discovery-service
     container_name: discovery-service
+    environment:
+      SPRING_PROFILES_ACTIVE: observability
     ports:
       - "8761:8761"
     healthcheck:
@@ -278,11 +296,82 @@ services:
 #      "
 #    restart: "no"
 
+  # ----------Zipkin (compose-профиль observability)----------
+  # Трассы хранятся в памяти и теряются при перезапуске контейнера. Встроенный HEALTHCHECK есть в образе.
+  # Сервисы не зависят от Zipkin: спаны отправляются асинхронно, при недоступности Zipkin теряются.
+  zipkin:
+    image: openzipkin/zipkin:3.4.2
+    container_name: zipkin
+    profiles: [ "observability" ]
+    environment:
+      STORAGE_TYPE: mem
+      MEM_MAX_SPANS: "50000"
+      JAVA_OPTS: "-Xms128m -Xmx256m"
+    ports:
+      - "127.0.0.1:9411:9411"
+    mem_limit: 384m
+    restart: unless-stopped
+
+  # ----------Prometheus (compose-профиль observability)----------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: prometheus
+    profiles: [ "observability" ]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    healthcheck:
+      # 127.0.0.1, а не localhost: Prometheus слушает IPv4 0.0.0.0, а localhost в busybox может разрешиться в ::1
+      test: [ "CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+    restart: unless-stopped
+
+  # ----------Grafana (compose-профиль observability)----------
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: grafana
+    profiles: [ "observability" ]
+    env_file:
+      - .env.grafana
+    environment:
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+    restart: unless-stopped
+
 volumes:
   mongodb_data:
   pgdata:
   kafka_data:
   minio_data:
+  prometheus_data:
+  grafana_data:
 
 networks:
   default:

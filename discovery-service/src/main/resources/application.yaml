@@ -16,3 +16,11 @@ logging:
     com.netflix.discovery: OFF
   pattern:
     console: "%d{HH:mm:ss.SSS} [%-5level]  %logger{1}  - %msg%n"
+
+# Observability: actuator подключен ради профиля observability (application-observability.yaml).
+# Без этого профиля (в том числе в проде) все web-эндпоинты actuator закрыты.
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"
