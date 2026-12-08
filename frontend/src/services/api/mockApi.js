@@ -1,7 +1,10 @@
 import {loadFromLocalStorage, mockData, saveToLocalStorage} from './mockData';
+import {handleCartOrders} from './mockCartOrders';
 
 export const mockApi = {
     get: async (url, config = {}) => {
+        const cartOrders = await handleCartOrders('GET', url);
+        if (cartOrders) return cartOrders;
         const delay = 2000;
         await new Promise(resolve => setTimeout(resolve, delay));
         if (url === '/categories') {
@@ -21,6 +24,8 @@ export const mockApi = {
         throw new Error(`[MOCK] Endpoint ${url} not implemented`);
     },
     post: async (url, data, config = {}) => {
+        const cartOrders = await handleCartOrders('POST', url, data);
+        if (cartOrders) return cartOrders;
         await new Promise(resolve => setTimeout(resolve, 2000));
         if (url === '/categories') {
             const name = data.get('name') || '';
@@ -55,6 +60,8 @@ export const mockApi = {
         throw new Error(`[MOCK] Endpoint ${url} not implemented`);
     },
     put: async (url, data, config = {}) => {
+        const cartOrders = await handleCartOrders('PUT', url, data);
+        if (cartOrders) return cartOrders;
         console.log('zashli')
         await new Promise(resolve => setTimeout(resolve, 2000));
 
@@ -103,6 +110,8 @@ export const mockApi = {
         throw new Error(`[MOCK] Endpoint ${url} not implemented`);
     },
     delete: async (url, config = {}) => {
+        const cartOrders = await handleCartOrders('DELETE', url);
+        if (cartOrders) return cartOrders;
         await new Promise(resolve => setTimeout(resolve, 2000));
 
         if (url.startsWith('/categories/')) {

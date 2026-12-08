@@ -94,3 +94,8 @@ logging:
 
 seller-service:
   url: lb://SELLER-SERVICE
+
+# Observability: трассировка включается только в профиле observability (application-observability.yaml)
+management:
+  tracing:
+    enabled: false

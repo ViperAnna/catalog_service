@@ -1,19 +1,17 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
-import {FiPlus, FiSearch, FiX} from 'react-icons/fi';
+import {FiSearch, FiX} from 'react-icons/fi';
 import {useStore} from '../../store/useStore.js';
 import LoadingState from '../../components/LoadingState.jsx';
 import ProductGrid from './components/ProductGrid.jsx';
 import EmptyState from './components/EmptyState.jsx';
 import Pagination from './components/Pagination.jsx';
-import CreateProductModal from './components/CreateProductModal/index.jsx';
 
 const PAGE_SIZE = 8;
 
 const ProductsPage = () => {
     const {products, pagination, loading, fetchProducts, fetchProductsByName, categories, fetchCategories} = useStore();
     const [searchParams, setSearchParams] = useSearchParams();
-    const [isModalOpen, setIsModalOpen] = useState(false);
     const [search, setSearch] = useState('');
     const [isSearchMode, setIsSearchMode] = useState(false);
     const categoryId = searchParams.get('categoryId') || '';
@@ -118,14 +116,6 @@ const ProductsPage = () => {
                         <option key={cat.id} value={cat.id}>{cat.name}</option>
                     ))}
                 </select>
-
-                <button
-                    onClick={() => setIsModalOpen(true)}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors font-medium whitespace-nowrap"
-                >
-                    <FiPlus className="w-4 h-4"/>
-                    Добавить товар
-                </button>
             </div>
 
             {loading ? (
@@ -156,11 +146,6 @@ const ProductsPage = () => {
                     )}
                 </>
             )}
-
-            <CreateProductModal
-                isOpen={isModalOpen}
-                onClose={() => setIsModalOpen(false)}
-            />
         </div>
     );
 };

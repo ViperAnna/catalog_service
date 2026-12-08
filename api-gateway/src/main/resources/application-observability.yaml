@@ -1,4 +1,13 @@
 management:
+  tracing:
+    export:
+      enabled: true               # в базовом конфиге false (прод)
+      zipkin:
+        endpoint: http://zipkin:9411/api/v2/spans
+    sampling:
+      probability: 1.0            # локально трассируем 100% запросов (по умолчанию 0.1)
+    propagation:
+      type: w3c                   # заголовок traceparent, одинаково во всех сервисах
   server:
     port: 8091
   endpoints:
@@ -19,6 +28,9 @@ management:
         http.server.requests: 100ms,300ms,1s
 
 spring:
+  reactor:
+    # traceId/spanId в MDC (логах) для реактивного кода WebFlux
+    context-propagation: auto
   cloud:
     gateway:
       server:

@@ -201,7 +201,7 @@ export const mockData = {
             description: 'Флагманский смартфон с лучшей камерой',
             price: 79999,
             categoryId: 1,
-            status: 'in_stock'
+            status: 'ACTIVE'
         },
         {
             id: 2,
@@ -209,7 +209,7 @@ export const mockData = {
             description: 'Мощный ноутбук для профессионалов',
             price: 249999,
             categoryId: 1,
-            status: 'in_stock'
+            status: 'ACTIVE'
         },
         {
             id: 3,
@@ -217,7 +217,7 @@ export const mockData = {
             description: 'Классическая футболка из 100% хлопка',
             price: 1499,
             categoryId: 2,
-            status: 'in_stock'
+            status: 'ACTIVE'
         }
     ]
 };

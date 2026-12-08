@@ -1,7 +1,8 @@
-import React from 'react';
+import React, {useEffect} from 'react';
 import {Link, useLocation} from 'react-router-dom';
-import {FiGrid, FiPackage, FiUser, FiLogOut, FiHeart, FiUsers} from 'react-icons/fi';
+import {FiGrid, FiPackage, FiUser, FiLogOut, FiHeart, FiUsers, FiShoppingBag, FiShoppingCart, FiShield, FiBriefcase} from 'react-icons/fi';
 import {useAuthStore} from '../../store/useAuthStore';
+import {useCartStore} from '../../store/useCartStore';
 
 const Header = () => {
     const location = useLocation();
@@ -19,11 +20,23 @@ const Header = () => {
     const showBuyerLinks = !authEnabled || (authenticated && isBuyer());
     const showProfileLink = authenticated && hasRole('USER');
     const showAdminLinks = !authEnabled || (authenticated && hasRole('ADMIN'));
+    const showModeratorLinks = !authEnabled || (authenticated && hasRole('MODERATOR'));
+    const showSellerLinks = !authEnabled || (authenticated && hasRole('SELLER'));
+
+    // Счетчик корзины: загрузка один раз; при ошибке счетчик просто скрыт (design.md D6).
+    const cartCount = useCartStore((s) => s.cart.itemsCount);
+    const ensureCart = useCartStore((s) => s.ensureCart);
+    useEffect(() => {
+        if (showBuyerLinks) ensureCart();
+    }, [showBuyerLinks, ensureCart]);
 
     const navLinks = [
         {to: '/', label: 'Категории', icon: FiGrid},
         {to: '/products', label: 'Товары', icon: FiPackage},
         ...(showBuyerLinks ? [{to: '/wishlists', label: 'Списки желаний', icon: FiHeart}] : []),
+        ...(showBuyerLinks ? [{to: '/orders', label: 'Мои заказы', icon: FiShoppingBag}] : []),
+        ...(showSellerLinks ? [{to: '/seller', label: 'Кабинет продавца', icon: FiBriefcase}] : []),
+        ...(showModeratorLinks ? [{to: '/moderator', label: 'Модерация', icon: FiShield, href: '/moderator/applications'}] : []),
         ...(showAdminLinks ? [{to: '/admin/users', label: 'Пользователи', icon: FiUsers}] : []),
     ];
 
@@ -44,14 +57,14 @@ const Header = () => {
                         </Link>
 
                         <div className="hidden md:flex items-center space-x-1">
-                            {navLinks.map(({to, label, icon: Icon}) => {
+                            {navLinks.map(({to, label, icon: Icon, href}) => {
                                 const isActive = to === '/'
                                     ? location.pathname === '/'
-                                    : location.pathname.startsWith(to);
+                                    : location.pathname === to || location.pathname.startsWith(`${to}/`);
                                 return (
                                     <Link
                                         key={to}
-                                        to={to}
+                                        to={href || to}
                                         className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
                                             isActive
                                                 ? 'bg-emerald-50 text-emerald-700'
@@ -66,6 +79,24 @@ const Header = () => {
                         </div>
                     </div>
 
+                    <div className="flex items-center gap-2">
+                    {showBuyerLinks && (
+                        <Link
+                            to="/cart"
+                            title="Корзина"
+                            className={`relative flex items-center p-2 rounded-lg transition-colors ${
+                                location.pathname.startsWith('/cart')
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                            }`}>
+                            <FiShoppingCart className="w-5 h-5"/>
+                            {cartCount > 0 && (
+                                <span className="absolute -top-1 -right-1 min-w-[1.25rem] h-5 px-1 rounded-full bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center">
+                                    {cartCount}
+                                </span>
+                            )}
+                        </Link>
+                    )}
                     {authEnabled && authenticated ? (
                         <div className="flex items-center gap-2">
                             {showProfileLink ? (
@@ -96,17 +127,18 @@ const Header = () => {
                             Войти
                         </button>
                     )}
+                    </div>
                 </div>
 
-                <div className="flex md:hidden items-center space-x-1 mt-3 pt-3 border-t border-gray-100">
-                    {navLinks.map(({to, label, icon: Icon}) => {
+                <div className="flex md:hidden items-center space-x-1 mt-3 pt-3 border-t border-gray-100 overflow-x-auto">
+                    {navLinks.map(({to, label, icon: Icon, href}) => {
                         const isActive = to === '/'
                             ? location.pathname === '/'
-                            : location.pathname.startsWith(to);
+                            : location.pathname === to || location.pathname.startsWith(`${to}/`);
                         return (
                             <Link
                                 key={to}
-                                to={to}
+                                to={href || to}
                                 className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
                                     isActive
                                         ? 'bg-emerald-50 text-emerald-700'

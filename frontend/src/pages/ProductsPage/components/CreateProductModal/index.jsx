@@ -2,7 +2,7 @@ import React from 'react';
 import {FiX} from 'react-icons/fi';
 import ProductForm from './ProductForm.jsx';
 
-const CreateProductModal = ({isOpen, onClose}) => {
+const CreateProductModal = ({isOpen, onClose, storeId, onCreated, subtitle}) => {
     if (!isOpen) return null;
 
     return (
@@ -12,7 +12,7 @@ const CreateProductModal = ({isOpen, onClose}) => {
                 <div className="flex justify-between items-center p-6 border-b border-gray-100">
                     <div>
                         <h3 className="text-2xl font-bold text-gray-900">Новый товар</h3>
-                        <p className="text-gray-600 mt-1">Заполните информацию о товаре</p>
+                        <p className="text-gray-600 mt-1">{subtitle || 'Заполните информацию о товаре'}</p>
                     </div>
                     <button
                         onClick={onClose}
@@ -21,7 +21,7 @@ const CreateProductModal = ({isOpen, onClose}) => {
                         <FiX className="w-6 h-6 text-gray-500"/>
                     </button>
                 </div>
-                <ProductForm onClose={onClose}/>
+                <ProductForm onClose={onClose} storeId={storeId} onCreated={onCreated}/>
             </div>
         </div>
     );

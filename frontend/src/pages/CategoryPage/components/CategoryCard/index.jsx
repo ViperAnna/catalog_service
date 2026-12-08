@@ -10,8 +10,10 @@ import CategoryStats from './CategoryStats.jsx';
 import EmptyCategory from './EmptyCategory.jsx';
 import {useStore} from "../../../../store/useStore.js";
 import DeleteConfirmationModal from './DeleteConfirmationModal.jsx';
+import {useCatalogPermissions} from "../../../../hooks/useCatalogPermissions.js";
 
 const CategoryCard = ({category, onSuccess}) => {
+    const {canManageCategories} = useCatalogPermissions();
     const navigate = useNavigate();
     const {updateCategory, deleteCategory, fetchCategoryProductCount} = useStore();
     const {image: initialImage} = category;
@@ -232,18 +234,20 @@ const CategoryCard = ({category, onSuccess}) => {
                     </div>
                 )}
                 <div className="md:w-3/5 p-8">
-                    <CategoryActionButtons
-                        isEditing={isEditing}
-                        hasChanges={hasChanges}
-                        isValid={isValid}
-                        isSubmitting={isSubmitting}
-                        onEditClick={handleEditClick}
-                        onSaveClick={handleSaveClick}
-                        onCancelClick={handleCancelClick}
-                        onDeleteClick={handleDeleteClick}
-                        isDeleting={isDeleting}
-                        showDeleteButton={true}
-                    />
+                    {canManageCategories && (
+                        <CategoryActionButtons
+                            isEditing={isEditing}
+                            hasChanges={hasChanges}
+                            isValid={isValid}
+                            isSubmitting={isSubmitting}
+                            onEditClick={handleEditClick}
+                            onSaveClick={handleSaveClick}
+                            onCancelClick={handleCancelClick}
+                            onDeleteClick={handleDeleteClick}
+                            isDeleting={isDeleting}
+                            showDeleteButton={true}
+                        />
+                    )}
 
                     <CategoryHeader
                         isEditing={isEditing}

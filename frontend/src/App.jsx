@@ -8,6 +8,16 @@ import ProfilePage from './pages/ProfilePage/index.jsx';
 import WishlistsPage from './pages/WishlistsPage/index.jsx';
 import WishlistDetailPage from './pages/WishlistDetailPage/index.jsx';
 import AdminUsersPage from './pages/AdminUsersPage/index.jsx';
+import CartPage from './pages/CartPage/index.jsx';
+import OrdersPage from './pages/OrdersPage/index.jsx';
+import OrderDetailPage from './pages/OrderDetailPage/index.jsx';
+import SellerApplicationPage from './pages/SellerApplicationPage/index.jsx';
+import SellerCabinetPage from './pages/SellerCabinetPage/index.jsx';
+import SellerStorePage from './pages/SellerStorePage/index.jsx';
+import ModeratorApplicationsPage from './pages/ModeratorApplicationsPage/index.jsx';
+import ModeratorApplicationDetailPage from './pages/ModeratorApplicationDetailPage/index.jsx';
+import ModeratorStoreChangesPage from './pages/ModeratorStoreChangesPage/index.jsx';
+import ModeratorStoreChangeDetailPage from './pages/ModeratorStoreChangeDetailPage/index.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
@@ -45,6 +55,86 @@ const App = () => {
                             element={
                                 <ProtectedRoute requiredRole="USER" forbiddenRole="SELLER">
                                     <WishlistDetailPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/cart"
+                            element={
+                                <ProtectedRoute requiredRole="USER" forbiddenRole="SELLER">
+                                    <CartPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/orders"
+                            element={
+                                <ProtectedRoute requiredRole="USER" forbiddenRole="SELLER">
+                                    <OrdersPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/orders/:id"
+                            element={
+                                <ProtectedRoute requiredRole="USER" forbiddenRole="SELLER">
+                                    <OrderDetailPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/seller-application"
+                            element={
+                                <ProtectedRoute requiredRole="USER" forbiddenRole="SELLER">
+                                    <SellerApplicationPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/seller"
+                            element={
+                                <ProtectedRoute requiredRole="SELLER">
+                                    <SellerCabinetPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/seller/stores/:id"
+                            element={
+                                <ProtectedRoute requiredRole="SELLER">
+                                    <SellerStorePage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/moderator/applications"
+                            element={
+                                <ProtectedRoute requiredRole="MODERATOR">
+                                    <ModeratorApplicationsPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/moderator/applications/:id"
+                            element={
+                                <ProtectedRoute requiredRole="MODERATOR">
+                                    <ModeratorApplicationDetailPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/moderator/store-changes"
+                            element={
+                                <ProtectedRoute requiredRole="MODERATOR">
+                                    <ModeratorStoreChangesPage/>
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/moderator/store-changes/:id"
+                            element={
+                                <ProtectedRoute requiredRole="MODERATOR">
+                                    <ModeratorStoreChangeDetailPage/>
                                 </ProtectedRoute>
                             }
                         />

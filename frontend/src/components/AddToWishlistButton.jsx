@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {toast} from 'react-hot-toast';
 import {FiHeart, FiX, FiPlus, FiCheck, FiLoader} from 'react-icons/fi';
-import {useWishlistStore} from '../store/useWishlistStore';
+import {hasProduct, useWishlistStore} from '../store/useWishlistStore';
 import {useAuthStore} from '../store/useAuthStore';
 
 const AddToWishlistModal = ({productId, onClose}) => {
@@ -15,7 +15,7 @@ const AddToWishlistModal = ({productId, onClose}) => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const inList = (w) => Array.isArray(w.products) && w.products.some((p) => p.id === productId);
+    const inList = (w) => hasProduct(w, productId);
 
     const handleToggle = async (w) => {
         if (pending) return;
@@ -29,7 +29,13 @@ const AddToWishlistModal = ({productId, onClose}) => {
                 toast.success(`Добавлено в «${w.name}»`);
             }
         } catch (err) {
-            toast.error(err?.message || 'Не удалось изменить список');
+            if (err?.alreadyInList) {
+                toast.success(`Товар уже в списке «${w.name}»`);
+            } else if (err?.status === 409) {
+                toast.error('В списке не больше 200 товаров');
+            } else {
+                toast.error(err?.message || 'Не удалось изменить список');
+            }
         } finally {
             setPending(null);
         }
@@ -97,7 +103,7 @@ const AddToWishlistModal = ({productId, onClose}) => {
                                             <span className="min-w-0 text-left">
                                                 <span className="block font-medium text-gray-800 truncate">{w.name}</span>
                                                 <span className="block text-xs text-gray-400">
-                                                    Товаров: {Array.isArray(w.products) ? w.products.length : 0}
+                                                    Товаров: {Number(w.productCount) || 0}
                                                 </span>
                                             </span>
                                             {busy ? (
@@ -154,9 +160,7 @@ const AddToWishlistButton = ({productId, variant = 'icon'}) => {
     // Вишлисты — функция покупателя: аккаунту продавца кнопка не показывается.
     if (!buyer) return null;
 
-    const inAny = wishlists.some(
-        (w) => Array.isArray(w.products) && w.products.some((p) => p.id === productId)
-    );
+    const inAny = wishlists.some((w) => hasProduct(w, productId));
 
     const handleOpen = (e) => {
         e.preventDefault();

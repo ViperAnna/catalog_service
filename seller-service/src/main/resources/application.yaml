@@ -40,3 +40,8 @@ eureka:
 server:
   port: ${SERVER_PORT}
 
+
+# Observability: трассировка включается только в профиле observability (application-observability.yaml)
+management:
+  tracing:
+    enabled: false

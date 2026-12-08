@@ -1,6 +1,10 @@
 import {create} from 'zustand';
 import {api} from '../services/api';
 
+// Есть ли товар в вишлисте краткой формы (productIds из GET /wishlists).
+export const hasProduct = (wishlist, productId) =>
+    Array.isArray(wishlist?.productIds) && wishlist.productIds.some((id) => String(id) === String(productId));
+
 export const useWishlistStore = create((set, get) => ({
     wishlists: [],
     loading: false,
@@ -63,21 +67,39 @@ export const useWishlistStore = create((set, get) => ({
         return response;
     },
 
+    // wishlists хранит только краткую форму GET /wishlists ({productCount, productIds, ...}):
+    // после изменения состава список перечитывается (каталог при этом не вызывается),
+    // а полный ответ мутации обновляет только current — открытую страницу списка.
+    _refreshList: async () => {
+        try {
+            await get().fetchWishlists();
+        } catch {
+            // список обновится при следующей загрузке
+        }
+    },
+
     addProduct: async (wishlistId, productId) => {
-        const {data} = await api.post(`/wishlists/${wishlistId}/products/${productId}`);
-        set((state) => ({
-            current: state.current?.id === data?.id ? data : state.current,
-            wishlists: state.wishlists.map((w) => (w.id === data?.id ? data : w)),
-        }));
-        return data;
+        try {
+            const {data} = await api.post(`/wishlists/${wishlistId}/products/${productId}`);
+            set((state) => ({current: state.current?.id === data?.id ? data : state.current}));
+            await get()._refreshList();
+            return data;
+        } catch (e) {
+            // 409: товар уже в списке или достигнут лимит. Списки перечитываются, признак
+            // alreadyInList позволяет показать «уже в списке» вместо ошибки.
+            if (e?.status === 409) {
+                await get()._refreshList();
+                const target = get().wishlists.find((w) => w.id === wishlistId);
+                e.alreadyInList = hasProduct(target, productId);
+            }
+            throw e;
+        }
     },
 
     removeProduct: async (wishlistId, productId) => {
         const {data} = await api.delete(`/wishlists/${wishlistId}/products/${productId}`);
-        set((state) => ({
-            current: state.current?.id === data?.id ? data : state.current,
-            wishlists: state.wishlists.map((w) => (w.id === data?.id ? data : w)),
-        }));
+        set((state) => ({current: state.current?.id === data?.id ? data : state.current}));
+        await get()._refreshList();
         return data;
     },
 }));

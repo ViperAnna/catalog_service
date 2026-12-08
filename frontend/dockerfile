@@ -3,7 +3,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
-RUN npm run build:prod
+# Режим сборки Vite (файл .env.<режим>). По умолчанию prod (Jenkins); локальный docker-compose передает docker
+ARG BUILD_MODE=prod
+RUN npx vite build --mode ${BUILD_MODE}
 
 FROM nginx:alpine
 RUN rm /etc/nginx/conf.d/default.conf

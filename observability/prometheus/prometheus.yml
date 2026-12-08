@@ -34,3 +34,11 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: [ 'localhost:9090' ]
+
+  # Zipkin: количество принятых спанов (zipkin_collector_*)
+  - job_name: zipkin
+    metrics_path: /prometheus
+    static_configs:
+      - targets: [ 'zipkin:9411' ]
+        labels:
+          service: zipkin

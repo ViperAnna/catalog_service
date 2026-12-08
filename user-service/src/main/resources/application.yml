@@ -87,6 +87,9 @@ catalog-service:
 # Observability: actuator подключен ради профиля observability (application-observability.yaml).
 # Без этого профиля (в том числе в проде) все web-эндпоинты actuator закрыты.
 management:
+  tracing:
+    # трассировка включается только в профиле observability (application-observability.yaml)
+    enabled: false
   endpoints:
     web:
       exposure:

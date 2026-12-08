@@ -6,9 +6,11 @@ import EmptyState from './components/EmptyState.jsx';
 import CategoriesCounter from './components/CategoriesCounter.jsx';
 import CreateCategoryModal from "./components/CreateCategoryModal/index.jsx";
 import {useStore} from "../../store/useStore.js";
+import {useCatalogPermissions} from "../../hooks/useCatalogPermissions.js";
 
 const HomePage = () => {
     const {categories, loading, fetchCategories} = useStore();
+    const {canManageCategories} = useCatalogPermissions();
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [showAll, setShowAll] = useState(false);
     const scrollRef = useRef(null);
@@ -54,13 +56,15 @@ const HomePage = () => {
                             {showAll ? 'Свернуть' : 'Все категории'}
                         </span>
                     </button>
-                    <button
-                        onClick={() => setIsModalOpen(true)}
-                        className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors font-medium"
-                    >
-                        <FiPlus className="w-4 h-4"/>
-                        Добавить категорию
-                    </button>
+                    {canManageCategories && (
+                        <button
+                            onClick={() => setIsModalOpen(true)}
+                            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors font-medium"
+                        >
+                            <FiPlus className="w-4 h-4"/>
+                            Добавить категорию
+                        </button>
+                    )}
                 </div>
             </div>
             {categories.length === 0 ? (
@@ -75,10 +79,12 @@ const HomePage = () => {
                 />
             )}
             {!showAll && categories.length > 0 && <CategoriesCounter count={categories.length}/>}
-            <CreateCategoryModal
-                isOpen={isModalOpen}
-                onClose={() => setIsModalOpen(false)}
-            />
+            {canManageCategories && (
+                <CreateCategoryModal
+                    isOpen={isModalOpen}
+                    onClose={() => setIsModalOpen(false)}
+                />
+            )}
         </div>
     );
 };

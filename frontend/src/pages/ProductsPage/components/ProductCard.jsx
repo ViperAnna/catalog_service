@@ -3,6 +3,7 @@ import {Link} from 'react-router-dom';
 import {FiArrowRight, FiTag} from 'react-icons/fi';
 import EmptyImage from '../../../components/EmptyImage.jsx';
 import AddToWishlistButton from '../../../components/AddToWishlistButton.jsx';
+import AddToCartButton from '../../../components/AddToCartButton.jsx';
 import {getProductStatusColor, getProductStatusLabel} from '../../../utils/productStatus.js';
 
 const ProductCard = ({product}) => {
@@ -59,17 +60,20 @@ const ProductCard = ({product}) => {
                         {product.description}
                     </p>
 
-                    <div className="flex items-center justify-between pt-4 border-t border-gray-100">
-                        <span className="text-xl font-bold text-emerald-600">
-                            {Number(product.price).toLocaleString('ru-RU')} ₽
-                        </span>
-                        {product.tag?.length > 0 && (
-                            <div className="flex items-center gap-1 text-xs text-gray-400">
-                                <FiTag className="w-3 h-3"/>
-                                <span>{product.tag[0]}</span>
-                                {product.tag.length > 1 && <span>+{product.tag.length - 1}</span>}
-                            </div>
-                        )}
+                    <div className="flex items-center justify-between gap-2 pt-4 border-t border-gray-100">
+                        <div className="min-w-0">
+                            <span className="text-xl font-bold text-emerald-600">
+                                {Number(product.price).toLocaleString('ru-RU')} ₽
+                            </span>
+                            {product.tag?.length > 0 && (
+                                <div className="flex items-center gap-1 text-xs text-gray-400">
+                                    <FiTag className="w-3 h-3"/>
+                                    <span className="truncate">{product.tag[0]}</span>
+                                    {product.tag.length > 1 && <span>+{product.tag.length - 1}</span>}
+                                </div>
+                            )}
+                        </div>
+                        <AddToCartButton productId={product.id} status={product.status}/>
                     </div>
                 </div>
 
